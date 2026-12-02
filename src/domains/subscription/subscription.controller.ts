@@ -43,10 +43,6 @@ export const subscribe = async (req: AuthRequest, res: Response) => {
     res.json({ plan, period });
 };
 
-export const cancelSubscription = async (req: AuthRequest, res: Response) => {
-    await User.findByIdAndUpdate(req.userId, {
-        subscriptionPlan:   'ombre',
-        subscriptionPeriod: 'month',
-    });
-    res.json({ plan: 'ombre', period: 'month' });
-};
+// There is deliberately no cancel endpoint: cancelling happens in Google Play,
+// and the RevenueCat EXPIRATION webhook moves the account back to the free
+// plan once the paid period is over.
