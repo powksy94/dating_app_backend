@@ -45,6 +45,48 @@ export async function fetchActiveEntitlement(appUserId: string, entitlementId: s
     return { active, productId: entitlement.product_identifier };
 }
 
+export type PaidPlan = 'nocturne' | 'abyssal';
+
+// Highest tier first: when several entitlements overlap (e.g. a founding-member
+// promo on nocturne plus a paid abyssal subscription), the best one wins.
+const PAID_PLANS_BY_RANK: PaidPlan[] = ['abyssal', 'nocturne'];
+
+export type CurrentPlanResult =
+    | { ok: true; plan: PaidPlan | null; productId?: string }
+    | { ok: false };
+
+/** Reads which paid plan RevenueCat grants this customer right now, so a
+ * webhook about one entitlement never overrides another one that is still
+ * active. `plan: null` means no paid entitlement is active; `ok: false` means
+ * RevenueCat could not be read and nothing should be changed. */
+export async function fetchCurrentPlan(appUserId: string): Promise<CurrentPlanResult> {
+    if (!secretApiKey) return { ok: false };
+    try {
+        const res = await fetch(`https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(appUserId)}`, {
+            headers: { 'Authorization': `Bearer ${secretApiKey}` },
+        });
+        if (!res.ok) {
+            logger.error(`RevenueCat: lecture du client ${appUserId} impossible (${res.status}) ${await res.text()}`);
+            return { ok: false };
+        }
+        const data = await res.json() as {
+            subscriber?: { entitlements?: Record<string, { expires_date: string | null; product_identifier: string }> };
+        };
+        const now = new Date();
+        for (const plan of PAID_PLANS_BY_RANK) {
+            const entitlement = data.subscriber?.entitlements?.[plan];
+            if (!entitlement) continue;
+            if (!entitlement.expires_date || new Date(entitlement.expires_date) > now) {
+                return { ok: true, plan, productId: entitlement.product_identifier };
+            }
+        }
+        return { ok: true, plan: null };
+    } catch (e) {
+        logger.error(`RevenueCat: lecture du client ${appUserId} impossible (${String(e)})`);
+        return { ok: false };
+    }
+}
+
 /** Grants a promotional entitlement to a customer, ending at [endTimeMs]
  * (epoch ms). Returns true once RevenueCat confirms the grant.
  * https://www.revenuecat.com/docs/api-v1 — subscribers/{app_user_id}/entitlements/{id}/promotional */
@@ -63,7 +105,8 @@ export async function grantPromotionalEntitlement(
         body: JSON.stringify({ end_time_ms: endTimeMs }),
     });
     if (!res.ok) {
-        logger.error(`RevenueCat: échec de l'octroi promotionnel pour ${appUserId} (${res.status})`);
+        const body = await res.text();
+        logger.error(`RevenueCat: échec de l'octroi promotionnel pour ${appUserId} (${res.status}) ${body}`);
         return false;
     }
     return true;

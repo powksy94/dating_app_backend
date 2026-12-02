@@ -2,11 +2,7 @@ import { Request, Response } from 'express';
 import mongoose from 'mongoose';
 import { User } from '../../shared/models/user.model.js';
 import { logger } from '../../infrastructure/config/logger.js';
-import { periodFromProductId } from '../../infrastructure/config/revenuecat.js';
-
-type Plan = 'ombre' | 'nocturne' | 'abyssal';
-
-const VALID_PLANS: Plan[] = ['nocturne', 'abyssal'];
+import { fetchCurrentPlan, periodFromProductId } from '../../infrastructure/config/revenuecat.js';
 
 // Events that confirm an active paid access (purchase, renewal,
 // cancellation reversal, tier change, account transfer).
@@ -28,7 +24,6 @@ export async function revenueCatWebhook(req: Request, res: Response): Promise<vo
 
     const event = req.body?.event as {
         type?: string; app_user_id?: string;
-        entitlement_ids?: string[]; product_id?: string;
     } | undefined;
 
     if (!event?.app_user_id || !mongoose.Types.ObjectId.isValid(event.app_user_id)) {
@@ -37,18 +32,21 @@ export async function revenueCatWebhook(req: Request, res: Response): Promise<vo
         return;
     }
 
-    if (EXPIRATION_EVENTS.has(event.type ?? '')) {
-        await User.findByIdAndUpdate(event.app_user_id, {
-            subscriptionPlan: 'ombre', subscriptionPeriod: 'month',
-        });
-    } else if (ACTIVE_EVENTS.has(event.type ?? '')) {
-        const plan = event.entitlement_ids?.find((id): id is Plan => VALID_PLANS.includes(id as Plan));
-        if (plan) {
-            await User.findByIdAndUpdate(event.app_user_id, {
-                subscriptionPlan:   plan,
-                subscriptionPeriod: periodFromProductId(event.product_id),
-            });
+    const type = event.type ?? '';
+    if (EXPIRATION_EVENTS.has(type) || ACTIVE_EVENTS.has(type)) {
+        // An event only tells about one entitlement: an EXPIRATION of a
+        // founding-member promo must not downgrade a user who also pays for
+        // abyssal, and a nocturne RENEWAL must not override an active abyssal.
+        // So the plan is always re-read from RevenueCat as a whole.
+        const current = await fetchCurrentPlan(event.app_user_id);
+        if (!current.ok) {
+            // Non-2xx makes RevenueCat retry the webhook later.
+            res.status(503).json({ message: 'Could not read RevenueCat state' });
+            return;
         }
+        await User.findByIdAndUpdate(event.app_user_id, current.plan
+            ? { subscriptionPlan: current.plan, subscriptionPeriod: periodFromProductId(current.productId) }
+            : { subscriptionPlan: 'ombre',      subscriptionPeriod: 'month' });
     } else {
         logger.info(`RevenueCat webhook: événement ${event.type} ignoré (pas d'action nécessaire)`);
     }
