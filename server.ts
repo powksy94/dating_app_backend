@@ -29,6 +29,7 @@ import { stripeWebhook }    from './src/domains/event/event-payment.controller.j
 import userRoutes           from './src/domains/social/user.routes.js';
 import mobileReportReviewRoutes from './src/domains/social/mobile-report-review.routes.js';
 import boostRoutes          from './src/domains/subscription/boost.routes.js';
+import promoRoutes          from './src/domains/subscription/promo.routes.js';
 import visitRoutes          from './src/domains/visit/visit.routes.js';
 import discordOAuthRoutes   from './src/domains/profile/discord-oauth.routes.js';
 import mobilePhotoReviewRoutes from './src/domains/profile/mobile-photo-review.routes.js';
@@ -73,6 +74,7 @@ app.use('/api/profile/photos/mobile-review', mobilePhotoReviewRoutes);
 app.use('/api/users',  userRoutes);
 app.use('/api/reports/mobile-review', mobileReportReviewRoutes);
 app.use('/api/boost',  boostRoutes);
+app.use('/api/promo',  promoRoutes);
 app.use('/api/visits', visitRoutes);
 
 app.get('/health', (_req, res) => res.json({ status: 'ok', app: 'nocturne' }))
