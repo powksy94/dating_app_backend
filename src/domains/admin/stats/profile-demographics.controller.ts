@@ -29,10 +29,18 @@ export async function getProfileDemographics(req: Request, res: Response): Promi
 
     // Only what's needed to bucket by age and country — nothing identifying
     // ever leaves the database; the response is aggregated counts only.
-    const profiles = await Profile.find(
+    const allProfiles = await Profile.find(
         filter,
-        { birthDate: 1, age: 1, location: 1, _id: 0 },
+        { birthDate: 1, age: 1, location: 1, profileComplete: 1, _id: 0 },
     ).lean();
+
+    // An empty profile is created with the account (auth.controller.ts), and
+    // birth date and location are only saved at the very end of sign-up. So
+    // abandoned sign-ups are counted apart instead of showing up as unknown
+    // ages and countries. A birth date or legacy age also counts as complete,
+    // for old profiles saved before profileComplete existed.
+    const profiles = allProfiles.filter((p) => p.profileComplete === true || !!p.birthDate || p.age !== undefined);
+    const incompleteSignups = allProfiles.length - profiles.length;
 
     const now = new Date();
     const ages = countBy(profiles, (p) => ageBracketOf(p, now), AGE_BRACKETS_ORDER)
@@ -41,5 +49,5 @@ export async function getProfileDemographics(req: Request, res: Response): Promi
     const countrySlices = countBy(profiles, (p) => countryOf(p.location));
     const countries     = keepTopSlices(countrySlices, COUNTRY_TOP_LIMIT, OTHER_COUNTRIES_LABEL, [UNKNOWN_COUNTRY]);
 
-    res.json({ ages, countries})
+    res.json({ ages, countries, incompleteSignups });
 }

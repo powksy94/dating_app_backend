@@ -1,6 +1,9 @@
 import { iso1A2Code } from "@rapideditor/country-coder";
 
-export const UNKNOWN_COUNTRY = 'Non renseigné';
+// Only completed profiles are bucketed by country (see
+// profile-demographics.controller.ts), so a missing location always means the
+// user skipped or refused the optional location step.
+export const UNKNOWN_COUNTRY = 'Position non partagée';
 
 const regionNames = new Intl.DisplayNames(['fr'], { type: 'region' });
 
